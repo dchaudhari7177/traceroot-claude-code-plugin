@@ -31,7 +31,7 @@ def _trace_name() -> str | None:
     """TRACEROOT_TRACE_NAME (plain env var): name for the root span, which
     traceroot shows as the trace name. Blank or unset -> None (default name)."""
     name = _utf8_safe(os.environ.get("TRACEROOT_TRACE_NAME", "")).strip()
-    return name[:TRACE_NAME_MAX_CHARS] or None
+    return name[:TRACE_NAME_MAX_CHARS].rstrip() or None
 
 
 def _trace_metadata() -> str | None:

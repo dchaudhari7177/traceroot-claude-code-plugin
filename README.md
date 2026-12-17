@@ -60,7 +60,7 @@ When a test harness runs `claude -p` once per test, two optional variables label
 | Variable | Description |
 |---|---|
 | `TRACEROOT_TRACE_NAME` | Trace name, in place of the default `Claude Code Turn`. Whitespace is trimmed and the name is capped at 200 characters; an empty value keeps the default. |
-| `TRACEROOT_TRACE_METADATA` | A JSON object stored as the trace's metadata. Use flat string values (`"suite": "smoke"`) so you can filter the Traces list by key. Invalid JSON, a non-object value, or a value over 20,000 characters is ignored, and the trace is still sent. |
+| `TRACEROOT_TRACE_METADATA` | A JSON object stored as the trace's metadata. Use flat string values (`"suite": "smoke"`) so you can filter the Traces list by key. Invalid JSON, a non-object value, or a value over 20,000 characters once compacted is ignored, and the trace is still sent. |
 
 ```bash
 TRACEROOT_TRACE_NAME=search_basic \
@@ -72,4 +72,4 @@ These are plain environment variables, read on each run, not plugin options: set
 
 Keep metadata values flat strings. Keys starting with `traceroot.` are reserved and can't be filtered on, and one number outside the 64-bit integer or float range makes the whole object unfilterable, so quote ids and nanosecond timestamps (`"run_id": "1734400000000000000"`).
 
-traceroot does not store trace tags, so put labels such as the suite or the build in metadata keys instead. To record pass/fail, add a label to the trace through the public labels API once the test is graded. See [Trace a test suite](https://docs.traceroot.ai/integrations/claude-code) in the docs.
+traceroot does not store trace tags, so put labels such as the suite or the build in metadata keys instead. To record pass/fail, add a label to the trace through the public labels API once the test is graded. See [Trace a test suite](https://docs.traceroot.ai/integrations/claude-code#trace-a-test-suite) in the docs.

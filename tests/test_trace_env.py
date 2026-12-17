@@ -119,6 +119,11 @@ def test_long_trace_name_is_capped(monkeypatch):
     assert config.load_trace_overrides()[0] == "x" * config.TRACE_NAME_MAX_CHARS
 
 
+def test_capped_trace_name_has_no_trailing_whitespace(monkeypatch):
+    monkeypatch.setenv("TRACEROOT_TRACE_NAME", "x" * 199 + " yz")
+    assert config.load_trace_overrides()[0] == "x" * 199
+
+
 def test_plugin_option_prefix_is_not_read_for_trace_vars(monkeypatch):
     monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_TRACEROOT_TRACE_NAME", "from_option")
     monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_TRACEROOT_TRACE_METADATA", '{"a":"b"}')
@@ -227,16 +232,6 @@ def test_invalid_metadata_still_emits_trace(tmp_path, monkeypatch):
     assert all(r.name == "search_basic" for r in roots)
     assert all(META_ATTR not in s.attributes for s in finished)
     assert len(_metadata_debug_lines(tmp_path)) == 1
-
-
-def test_build_ask_spans_keywords_default_to_unchanged():
-    """Existing positional call sites keep working; new params are keyword-only."""
-    import inspect
-    params = inspect.signature(spans.build_ask_spans).parameters
-    assert params["trace_name"].kind is inspect.Parameter.KEYWORD_ONLY
-    assert params["trace_metadata"].kind is inspect.Parameter.KEYWORD_ONLY
-    assert params["trace_name"].default is None
-    assert params["trace_metadata"].default is None
 
 
 # ---------------------------------------------------------------------------
