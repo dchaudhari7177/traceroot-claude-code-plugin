@@ -34,6 +34,21 @@ def session_lock(session_id: str):
         fh.close()
 
 
+def mark_warned(session_id: str) -> bool:
+    """Create the session's .warned sentinel. True only for the call that created it.
+
+    A sentinel file rather than a SessionState field: load_state discards the
+    whole state on unknown keys, so a new field would make older plugin
+    versions reset emitted_ask_keys and re-emit traces. Call under session_lock.
+    """
+    try:
+        with open(_dir(session_id) / ".warned", "x"):
+            pass
+        return True
+    except FileExistsError:
+        return False
+
+
 def load_state(session_id: str) -> SessionState:
     f = _dir(session_id) / "state.json"
     if not f.exists():

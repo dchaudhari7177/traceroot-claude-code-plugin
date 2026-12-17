@@ -11,7 +11,11 @@ Design constraints:
 - Flush is capped at 5s on a daemon thread to avoid blocking Claude Code.
 - Stop waits up to _SETTLE_TIMEOUT_S for the turn's final assistant rows,
   so that long is added to the time the hook keeps Claude Code waiting.
-- Fail-open: missing api_key, session_id, or transcript_path → return quietly.
+- Fail-open: missing api_key or session_id → return quietly. A missing
+  transcript (no transcript_path, or the file is absent, as under
+  --no-session-persistence) is debug-logged; on a real Stop, handle_stop also
+  returns MISSING_TRANSCRIPT_WARNING once per session (a .warned sentinel) for
+  the hook script to print as a systemMessage. SessionEnd never warns.
 - emitted_ask_keys tracks which asks have been emitted by stable timestamp key;
   the whole transcript is re-parsed each Stop so cross-read-boundary splits
   never lose turns. Key-based tracking is out-of-order safe: asks complete
@@ -31,6 +35,7 @@ Ask grouping:
     - is_session_end (flush everything)
 """
 
+import os
 import threading
 import time
 from .config import load_config
@@ -233,34 +238,58 @@ def _is_ask_complete(ask_turns: list, is_session_end: bool) -> bool:
 # Public hook handlers
 # ---------------------------------------------------------------------------
 
-def dispatch(payload: dict) -> None:
+MISSING_TRANSCRIPT_WARNING = (
+    "traceroot: no session transcript found, so this session was not traced. "
+    "Claude Code started with --no-session-persistence doesn't write one; "
+    "run without that flag to send traces."
+)
+
+
+def dispatch(payload: dict) -> str | None:
+    """Route a hook payload. Returns a message for the user, or None."""
     event = payload.get("hook_event_name")
     if event == "Stop":
-        handle_stop(payload)
+        return handle_stop(payload)
     elif event == "SubagentStop":
         handle_subagent_stop(payload)
     elif event == "SessionEnd":
         handle_session_end(payload)
+    return None
 
 
-def handle_stop(payload: dict, is_session_end: bool = False) -> None:
-    """Main Stop hook: emit one trace per new completed ask in the transcript."""
+def handle_stop(payload: dict, is_session_end: bool = False) -> str | None:
+    """Main Stop hook: emit one trace per new completed ask in the transcript.
+
+    Returns MISSING_TRANSCRIPT_WARNING the first time a real Stop finds no
+    transcript for the session, else None.
+    """
     cfg = load_config()
     if not cfg.api_key:
-        return
+        return None
 
     session_id = payload.get("session_id") or ""
     tpath = payload.get("transcript_path")
-    if not session_id or not tpath:
-        return
-
-    # Derive subagents directory from transcript_path + session_id
-    import os as _os
-    subagents_dir = _os.path.join(_os.path.dirname(tpath), session_id, "subagents")
+    if not session_id:
+        debug_log(f"Stop: no session_id, nothing to trace: transcript_path={tpath}")
+        return None
 
     with _state.session_lock(session_id):
         st = _state.load_state(session_id)
-        records = _read_settled(tpath, payload)
+        records = _read_settled(tpath, payload) if tpath else []
+        # Checked after the settle wait and before _resolve_git: under the
+        # python3 fallback its lazy traceroot import can raise.
+        if not records and (not tpath or not os.path.exists(tpath)):
+            debug_log(
+                f"{'SessionEnd' if is_session_end else 'Stop'}: transcript missing,"
+                f" session not traced (--no-session-persistence?):"
+                f" path={tpath} session={session_id}"
+            )
+            if not is_session_end and _state.mark_warned(session_id):
+                return MISSING_TRANSCRIPT_WARNING
+            return None
+
+        # Derive subagents directory from transcript_path + session_id
+        subagents_dir = os.path.join(os.path.dirname(tpath), session_id, "subagents")
         turns = _t.assemble_turns(records)
         asks = _t.group_turns_into_asks(turns, subagents_dir)
         git = _resolve_git(payload, st)
@@ -286,7 +315,7 @@ def handle_stop(payload: dict, is_session_end: bool = False) -> None:
     )
 
     if not to_emit:
-        return
+        return None
 
     tracer, flush = _tracer(cfg, git)
 
@@ -306,6 +335,7 @@ def handle_stop(payload: dict, is_session_end: bool = False) -> None:
 
     _capped_flush(flush)
     debug_log(f"Stop: emitted {len(to_emit)} ask-traces, flush capped")
+    return None
 
 
 def handle_subagent_stop(payload: dict) -> None:
@@ -338,4 +368,5 @@ def handle_session_end(payload: dict) -> None:
     cfg = load_config()
     if not cfg.api_key:
         return
+    # Never surfaces a warning: SessionEnd output is not shown to the user.
     handle_stop({**payload, "hook_event_name": "Stop"}, is_session_end=True)

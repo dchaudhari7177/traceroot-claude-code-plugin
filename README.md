@@ -50,3 +50,15 @@ export TRACEROOT_API_KEY="tr-..."
 ```
 
 Restart Claude Code (or open a new terminal session) after setting the variables.
+
+---
+
+## Limitations
+
+**`--no-session-persistence` sessions are not traced.** The plugin builds traces from the session transcript, and Claude Code doesn't write one when started with `--no-session-persistence`. When an API key is set and the transcript is missing, the plugin's Stop hook prints this once per session:
+
+```
+traceroot: no session transcript found, so this session was not traced. Claude Code started with --no-session-persistence doesn't write one; run without that flag to send traces.
+```
+
+It shows up in `claude -p --output-format stream-json --verbose` output as a `system`/`informational` line, but not in plain-text or `--output-format json` output.
