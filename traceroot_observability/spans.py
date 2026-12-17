@@ -54,6 +54,10 @@ OI: dict[str, str] = {
     "GIT_REF":      "traceroot.git.ref",
 }
 
+# traceroot stores this root-span attribute (a JSON object string) as the
+# trace's metadata.
+TRACE_METADATA_ATTR = "traceroot.trace.metadata"
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -440,6 +444,9 @@ def build_ask_spans(
     tags: list,
     max_chars: int,
     subagent_emitter=None,
+    *,
+    trace_name: str | None = None,
+    trace_metadata: str | None = None,
 ) -> None:
     """
     Build and emit a backdated OTEL span tree for one Ask.
@@ -456,6 +463,10 @@ def build_ask_spans(
     All turns' LLM/tool/sub-agent spans are parented to this single root, so a
     sub-agent launched in turn 1 and whose result-processing arrives in the
     task-notification turn now live in the SAME trace.
+
+    trace_name replaces the default root span name (traceroot uses the root
+    span name as the trace name). trace_metadata is a JSON object string set
+    as the traceroot.trace.metadata attribute. Both apply to the root only.
     """
     if not ask_turns:
         return
@@ -480,8 +491,12 @@ def build_ask_spans(
         root_attrs[OI["GIT_REF"]] = ref
     for tag in tags:
         root_attrs[f"tag.{tag}"] = True
+    if trace_metadata:
+        root_attrs[TRACE_METADATA_ATTR] = trace_metadata
 
-    root = tracer.start_span("Claude Code Turn", start_time=start_ns, attributes=root_attrs)
+    root = tracer.start_span(
+        trace_name or "Claude Code Turn", start_time=start_ns, attributes=root_attrs
+    )
     _stamp_sdk(root)
     root_ctx = trace.set_span_in_context(root)
 

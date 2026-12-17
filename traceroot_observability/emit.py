@@ -33,7 +33,7 @@ Ask grouping:
 
 import threading
 import time
-from .config import load_config
+from .config import load_config, load_trace_overrides
 from . import state as _state
 from . import transcript as _t
 from . import spans as _s
@@ -289,6 +289,7 @@ def handle_stop(payload: dict, is_session_end: bool = False) -> None:
         return
 
     tracer, flush = _tracer(cfg, git)
+    trace_name, trace_metadata = load_trace_overrides()
 
     from .subagents import make_emitter
     emitter = make_emitter(session_id, tpath)
@@ -302,6 +303,8 @@ def handle_stop(payload: dict, is_session_end: bool = False) -> None:
             ["claude-code"],
             cfg.max_chars,
             subagent_emitter=emitter,
+            trace_name=trace_name,
+            trace_metadata=trace_metadata,
         )
 
     _capped_flush(flush)

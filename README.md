@@ -50,3 +50,24 @@ export TRACEROOT_API_KEY="tr-..."
 ```
 
 Restart Claude Code (or open a new terminal session) after setting the variables.
+
+---
+
+## Trace a test suite
+
+When a test harness runs `claude -p` once per test, two optional variables label each run's traces so you can find them in traceroot:
+
+| Variable | Description |
+|---|---|
+| `TRACEROOT_TRACE_NAME` | Trace name, in place of the default `Claude Code Turn`. Whitespace is trimmed and the name is capped at 200 characters; an empty value keeps the default. |
+| `TRACEROOT_TRACE_METADATA` | A JSON object stored as the trace's metadata. Use flat string values (`"suite": "smoke"`) so you can filter the Traces list by key. Invalid JSON, a non-object value, or a value over 20,000 characters is ignored, and the trace is still sent. |
+
+```bash
+TRACEROOT_TRACE_NAME=search_basic \
+TRACEROOT_TRACE_METADATA='{"test":"search_basic","suite":"smoke"}' \
+  claude -p "Find the search handler and explain how it ranks results"
+```
+
+These are plain environment variables, read on each run, not plugin options: set them on the command that starts Claude Code. They apply to every trace in that session, including its sub-agents' spans.
+
+traceroot does not store trace tags, so put labels such as the suite or the build in metadata keys instead. To record pass/fail, add a label to the trace through the public labels API once the test is graded. See [Trace a test suite](https://docs.traceroot.ai/integrations/claude-code) in the docs.
