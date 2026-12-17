@@ -237,3 +237,60 @@ def test_build_ask_spans_keywords_default_to_unchanged():
     assert params["trace_metadata"].kind is inspect.Parameter.KEYWORD_ONLY
     assert params["trace_name"].default is None
     assert params["trace_metadata"].default is None
+
+
+# ---------------------------------------------------------------------------
+# Hostile values: never raise, never lose a trace, always encodable
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value", ["[" * 100000, '{"a":' * 100000])
+def test_deeply_nested_metadata_ignored(tmp_path, monkeypatch, value):
+    _enable_debug(tmp_path, monkeypatch)
+    monkeypatch.setenv("TRACEROOT_TRACE_METADATA", value)
+    assert config.load_trace_overrides() == (None, None)
+    assert len(_metadata_debug_lines(tmp_path)) == 1
+
+
+def test_deeply_nested_metadata_still_emits_every_trace(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACEROOT_TRACE_METADATA", "[" * 100000)
+    finished = _replay(tmp_path, monkeypatch)
+    assert len(_roots(finished)) == 2
+    assert all(META_ATTR not in s.attributes for s in finished)
+
+
+def test_override_failure_never_raises(tmp_path, monkeypatch):
+    def boom():
+        raise RuntimeError("unexpected")
+    monkeypatch.setattr(config, "_trace_name", boom)
+    monkeypatch.setattr(config, "_trace_metadata", boom)
+    assert config.load_trace_overrides() == (None, None)
+
+
+@pytest.mark.parametrize("value", ['{"score": NaN}', '{"score": Infinity}', '{"a": {"b": -Infinity}}'])
+def test_nan_and_infinity_metadata_ignored(tmp_path, monkeypatch, value):
+    _enable_debug(tmp_path, monkeypatch)
+    monkeypatch.setenv("TRACEROOT_TRACE_METADATA", value)
+    assert config.load_trace_overrides()[1] is None
+    assert len(_metadata_debug_lines(tmp_path)) == 1
+
+
+def test_lone_surrogate_in_name_is_replaced(monkeypatch):
+    # What os.environ yields on POSIX for TRACEROOT_TRACE_NAME=$'caf\xe9'.
+    monkeypatch.setenv("TRACEROOT_TRACE_NAME", "caf\udce9")
+    name = config.load_trace_overrides()[0]
+    name.encode("utf-8")  # must not raise
+    assert name.startswith("caf") and "\udce9" not in name
+
+
+@pytest.mark.parametrize("value", ['{"k": "caf\udce9"}', '{"k": "\\ud800"}', '{"caf\udce9": "v"}'])
+def test_lone_surrogate_in_metadata_is_replaced(monkeypatch, value):
+    monkeypatch.setenv("TRACEROOT_TRACE_METADATA", value)
+    meta = config.load_trace_overrides()[1]
+    meta.encode("utf-8")  # must not raise
+    assert isinstance(json.loads(meta), dict)
+
+
+def test_non_ascii_metadata_kept_verbatim(monkeypatch):
+    monkeypatch.setenv("TRACEROOT_TRACE_METADATA", '{"k": "café"}')
+    monkeypatch.setenv("TRACEROOT_TRACE_NAME", "café")
+    assert config.load_trace_overrides() == ("café", '{"k":"café"}')

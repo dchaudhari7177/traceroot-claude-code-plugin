@@ -68,6 +68,8 @@ TRACEROOT_TRACE_METADATA='{"test":"search_basic","suite":"smoke"}' \
   claude -p "Find the search handler and explain how it ranks results"
 ```
 
-These are plain environment variables, read on each run, not plugin options: set them on the command that starts Claude Code. They apply to every trace in that session, including its sub-agents' spans.
+These are plain environment variables, read on each run, not plugin options: set them on the command that starts Claude Code. They apply to every trace in that session, including its sub-agents' spans. Values are read by the `claude` process that sends each trace, so use a fresh session per test: an ask left unfinished in one run and resumed with `--resume` or `--continue` under different values is labeled with the later run's values.
+
+Keep metadata values flat strings. Keys starting with `traceroot.` are reserved and can't be filtered on, and one number outside the 64-bit integer or float range makes the whole object unfilterable, so quote ids and nanosecond timestamps (`"run_id": "1734400000000000000"`).
 
 traceroot does not store trace tags, so put labels such as the suite or the build in metadata keys instead. To record pass/fail, add a label to the trace through the public labels API once the test is graded. See [Trace a test suite](https://docs.traceroot.ai/integrations/claude-code) in the docs.

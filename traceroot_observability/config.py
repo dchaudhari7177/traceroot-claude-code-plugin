@@ -21,10 +21,16 @@ class Config:
     max_chars: int
 
 
+def _utf8_safe(s: str) -> str:
+    """Replace lone surrogates (os.environ decodes invalid UTF-8 bytes into
+    them on POSIX) so the value can be encoded for export."""
+    return s.encode("utf-8", "replace").decode("utf-8")
+
+
 def _trace_name() -> str | None:
     """TRACEROOT_TRACE_NAME (plain env var): name for the root span, which
     traceroot shows as the trace name. Blank or unset -> None (default name)."""
-    name = os.environ.get("TRACEROOT_TRACE_NAME", "").strip()
+    name = _utf8_safe(os.environ.get("TRACEROOT_TRACE_NAME", "")).strip()
     return name[:TRACE_NAME_MAX_CHARS] or None
 
 
@@ -36,13 +42,20 @@ def _trace_metadata() -> str | None:
         return None
     try:
         value = json.loads(raw)
-    except ValueError:
+    except Exception:  # ValueError, or RecursionError on deep nesting
         debug_log("TRACEROOT_TRACE_METADATA ignored: not valid JSON")
         return None
     if not isinstance(value, dict):
         debug_log("TRACEROOT_TRACE_METADATA ignored: not a JSON object")
         return None
-    compact = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    try:
+        compact = json.dumps(
+            value, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        )
+    except Exception:  # NaN/Infinity have no JSON form
+        debug_log("TRACEROOT_TRACE_METADATA ignored: not serializable as JSON")
+        return None
+    compact = _utf8_safe(compact)
     if len(compact) > TRACE_METADATA_MAX_CHARS:
         debug_log(
             f"TRACEROOT_TRACE_METADATA ignored: {len(compact)} chars"
@@ -69,5 +82,17 @@ def load_trace_overrides() -> tuple[str | None, str | None]:
 
     Read from os.environ directly, not as plugin options: a test harness sets
     them on each `claude -p` invocation.
+
+    Never raises: a problem with either value drops that value, never the trace.
     """
-    return _trace_name(), _trace_metadata()
+    try:
+        name = _trace_name()
+    except Exception:
+        debug_log("TRACEROOT_TRACE_NAME ignored: could not be read")
+        name = None
+    try:
+        metadata = _trace_metadata()
+    except Exception:
+        debug_log("TRACEROOT_TRACE_METADATA ignored: could not be read")
+        metadata = None
+    return name, metadata

@@ -258,6 +258,10 @@ def handle_stop(payload: dict, is_session_end: bool = False) -> None:
     import os as _os
     subagents_dir = _os.path.join(_os.path.dirname(tpath), session_id, "subagents")
 
+    # Read before the state below marks asks as emitted, so a bad override
+    # value can never cost a trace (load_trace_overrides does not raise).
+    trace_name, trace_metadata = load_trace_overrides()
+
     with _state.session_lock(session_id):
         st = _state.load_state(session_id)
         records = _read_settled(tpath, payload)
@@ -289,7 +293,6 @@ def handle_stop(payload: dict, is_session_end: bool = False) -> None:
         return
 
     tracer, flush = _tracer(cfg, git)
-    trace_name, trace_metadata = load_trace_overrides()
 
     from .subagents import make_emitter
     emitter = make_emitter(session_id, tpath)
