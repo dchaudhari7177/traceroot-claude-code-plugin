@@ -40,12 +40,25 @@ def test_ref_follows_a_commit_made_during_the_session(checkouts):
     assert (st.git_repo, st.git_ref) == ("o/r", SHA_2)
 
 
-def test_keeps_the_last_values_when_cwd_has_no_git_dir(checkouts):
+def test_keeps_the_last_values_when_cwd_is_not_in_a_repo(checkouts):
     st = state.SessionState()
     checkouts["/repo"] = ("o/r", SHA_1)
     emit._resolve_git({"cwd": "/repo"}, st)
 
-    assert emit._resolve_git({"cwd": "/repo/src"}, st) == ("o/r", SHA_1)
+    assert emit._resolve_git({"cwd": "/elsewhere"}, st) == ("o/r", SHA_1)
+
+
+def test_reads_the_repo_a_subdirectory_is_in(checkouts, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for repo in (a, b):
+        (repo / ".git").mkdir(parents=True)
+        (repo / "src" / "pkg").mkdir(parents=True)
+    checkouts[str(a)] = ("o/a", SHA_1)
+    checkouts[str(b)] = ("o/b", SHA_2)
+    st = state.SessionState()
+
+    assert emit._resolve_git({"cwd": str(a / "src")}, st) == ("o/a", SHA_1)
+    assert emit._resolve_git({"cwd": str(b / "src" / "pkg")}, st) == ("o/b", SHA_2)
 
 
 def test_moving_to_another_repo_never_mixes_the_two(checkouts):
