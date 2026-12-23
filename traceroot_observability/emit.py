@@ -35,6 +35,7 @@ import hmac
 import threading
 import time
 from .config import load_config
+from .setup import bind_turn, record_delivery
 from . import state as _state
 from . import transcript as _t
 from . import spans as _s
@@ -68,7 +69,8 @@ def _tracer(cfg, git):
             traceroot.flush()
             traceroot.shutdown()
         except Exception:
-            pass
+            return False
+        return True
 
     return tracer, flush
 
@@ -105,9 +107,16 @@ def _resolve_git(payload, st):
 
 def _capped_flush(flush):
     """Run flush() on a daemon thread, joining with a 5s cap."""
-    th = threading.Thread(target=flush, daemon=True)
+    done = threading.Event()
+
+    def run():
+        if flush() is not False:
+            done.set()
+
+    th = threading.Thread(target=run, daemon=True)
     th.start()
     th.join(5.0)
+    return done.is_set()
 
 
 # ---------------------------------------------------------------------------
@@ -246,7 +255,7 @@ def _submission(cfg, sid, prompt_id):
 def handle_submit(payload: dict) -> None:
     cfg = load_config()
     sid = payload.get("session_id")
-    if not cfg.api_key or not sid:
+    if not cfg.api_key or not sid or payload.get("agent_id"):
         return
     token = _submission(cfg, sid, payload.get("prompt_id"))
     if token is None:
@@ -256,6 +265,7 @@ def handle_submit(payload: dict) -> None:
         if token not in st.pending_submissions:
             st.pending_submissions.append(token)
             _state.save_state(sid, st)
+            bind_turn(cfg, payload)
 
 
 def dispatch(payload: dict) -> None:
@@ -329,8 +339,9 @@ def handle_stop(payload: dict, is_session_end: bool = False) -> None:
     from .subagents import make_emitter
     emitter = make_emitter(session_id, tpath)
 
+    roots = {}
     for ask_turns in to_emit:
-        _s.build_ask_spans(
+        root = _s.build_ask_spans(
             tracer,
             ask_turns,
             session_id,
@@ -340,7 +351,12 @@ def handle_stop(payload: dict, is_session_end: bool = False) -> None:
             subagent_emitter=emitter,
         )
 
-    _capped_flush(flush)
+        if root:
+            roots[ask_turns[0].user_msg.get("promptId")] = root
+
+    flushed = _capped_flush(flush)
+    if flushed and roots and not payload.get("agent_id"):
+        record_delivery(cfg, session_id, roots)
     debug_log(f"Stop: emitted {len(to_emit)} ask-traces, flush capped")
 
 
